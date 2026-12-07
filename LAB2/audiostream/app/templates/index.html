@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AudioStream — Локальный аудио-стриминг</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 22px;
+      padding-bottom: 16px; border-bottom: 1px solid #1e293b;
+    }
+    h1 { margin: 0; font-size: 26px; color: #f8fafc; }
+    .subtitle { margin: 4px 0 0; color: #94a3b8; font-size: 14px; }
+    .stats { display: flex; gap: 12px; }
+    .stat-pill {
+      background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+      padding: 8px 14px; font-size: 13px; color: #cbd5e1;
+    }
+    .stat-pill b { color: #38bdf8; }
+    .grid { display: grid; grid-template-columns: 330px 1fr; gap: 22px; align-items: start; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 12px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 17px; color: #f8fafc; }
+    label { display: block; font-size: 12px; color: #94a3b8; margin: 10px 0 4px; }
+    input[type="text"], input[type="file"], select, textarea {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid #334155; background: #0f172a; color: #f1f5f9;
+      font-family: inherit; font-size: 14px;
+    }
+    textarea { resize: vertical; min-height: 58px; }
+    .btn {
+      display: inline-block; border: none; border-radius: 8px; cursor: pointer;
+      padding: 9px 14px; font-size: 13px; font-weight: 600;
+      background: #0284c7; color: #fff; text-decoration: none;
+    }
+    .btn:hover { background: #0369a1; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+    .btn-ghost { background: #334155; color: #e2e8f0; }
+    .btn-ghost:hover { background: #475569; }
+    .btn-danger { background: #b91c1c; color: #fff; }
+    .btn-danger:hover { background: #991b1b; }
+    .filter-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: end;
+      margin-bottom: 16px;
+    }
+    .filter-bar .field { flex: 1 1 160px; }
+    .track-list { display: flex; flex-direction: column; gap: 14px; }
+    .track {
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .track-head {
+      display: flex; justify-content: space-between; align-items: start;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .track-title { font-size: 16px; font-weight: 700; color: #f8fafc; }
+    .track-meta { font-size: 13px; color: #94a3b8; margin-top: 2px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; background: #1e3a8a; color: #93c5fd;
+      margin-left: 6px;
+    }
+    .stars { color: #fbbf24; font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
+    audio { width: 100%; margin: 10px 0 8px; height: 36px; }
+    .track-edit {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin-top: 8px; padding-top: 10px; border-top: 1px solid #1e293b;
+    }
+    .track-edit select { width: 92px; }
+    .track-edit input[type="text"] { flex: 1 1 200px; }
+    .empty { text-align: center; padding: 32px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>AudioStream</h1>
+        <p class="subtitle">Локальный аудио-стриминг и личная медиатека (FastAPI + PostgreSQL)</p>
+      </div>
+      <div class="stats">
+        <div class="stat-pill">Показано: <b>{{ shown_count }}</b> из <b>{{ total_count }}</b></div>
+        <div class="stat-pill">Средняя оценка: <b>{{ avg_rating }}</b> / 5</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <aside class="card">
+        <h2>Загрузить трек</h2>
+        <form action="/tracks/upload" method="post" enctype="multipart/form-data">
+          <label for="title">Название трека</label>
+          <input id="title" name="title" type="text" required placeholder="Например: Neon Skyline">
+
+          <label for="artist">Исполнитель</label>
+          <input id="artist" name="artist" type="text" required placeholder="Например: Retro Wave">
+
+          <label for="album">Альбом</label>
+          <input id="album" name="album" type="text" value="Single">
+
+          <label for="genre">Жанр</label>
+          <input id="genre" name="genre" type="text" value="Electronic">
+
+          <label for="rating">Личная оценка (1–5)</label>
+          <select id="rating" name="rating">
+            <option value="5" selected>5 — Отлично</option>
+            <option value="4">4 — Хорошо</option>
+            <option value="3">3 — Нормально</option>
+            <option value="2">2 — Слабо</option>
+            <option value="1">1 — Не понравилось</option>
+          </select>
+
+          <label for="notes">Заметка</label>
+          <textarea id="notes" name="notes" placeholder="Впечатления, настроение, теги..."></textarea>
+
+          <label for="audio_file">Аудиофайл (.wav, .mp3, .ogg, .flac)</label>
+          <input id="audio_file" name="audio_file" type="file" accept=".wav,.mp3,.ogg,.flac,.m4a" required>
+
+          <div style="margin-top: 14px;">
+            <button class="btn" type="submit" style="width: 100%;">Загрузить в медиатеку</button>
+          </div>
+        </form>
+      </aside>
+
+      <main class="card">
+        <h2>Каталог треков</h2>
+        <form class="filter-bar" method="get" action="/">
+          <div class="field">
+            <label for="q">Поиск</label>
+            <input id="q" name="q" type="text" value="{{ q }}" placeholder="Название, артист, заметка...">
+          </div>
+          <div class="field" style="max-width: 160px;">
+            <label for="genre_f">Жанр</label>
+            <select id="genre_f" name="genre">
+              <option value="">Все жанры</option>
+              {% for g in genres %}
+                <option value="{{ g }}" {% if selected_genre == g %}selected{% endif %}>{{ g }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field" style="max-width: 140px;">
+            <label for="min_rating">Мин. оценка</label>
+            <select id="min_rating" name="min_rating">
+              <option value="">Любая</option>
+              {% for r in [5, 4, 3, 2, 1] %}
+                <option value="{{ r }}" {% if min_rating == r %}selected{% endif %}>от {{ r }} ★</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <button class="btn" type="submit">Фильтр</button>
+            <a class="btn btn-ghost" href="/">Сброс</a>
+          </div>
+        </form>
+
+        <div class="track-list">
+          {% if tracks %}
+            {% for t in tracks %}
+              <div class="track">
+                <div class="track-head">
+                  <div>
+                    <div class="track-title">
+                      {{ t.title }}
+                      <span class="badge">{{ t.genre }}</span>
+                    </div>
+                    <div class="track-meta">
+                      {{ t.artist }} · Альбом: {{ t.album }} · Файл: {{ t.file_path }}
+                      {% if t.duration_sec %} ({{ t.duration_sec }} сек){% endif %}
+                    </div>
+                  </div>
+                  <div class="stars" title="Оценка {{ t.rating }}/5">
+                    {{ "★" * t.rating }}{{ "☆" * (5 - t.rating) }}
+                  </div>
+                </div>
+
+                <audio controls preload="metadata" src="/stream/{{ t.id }}"></audio>
+
+                <div class="track-edit">
+                  <form action="/tracks/{{ t.id }}/update" method="post" style="display:flex; flex:1; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <select name="rating" aria-label="Оценка">
+                      {% for r in [5, 4, 3, 2, 1] %}
+                        <option value="{{ r }}" {% if t.rating == r %}selected{% endif %}>{{ r }} ★</option>
+                      {% endfor %}
+                    </select>
+                    <input type="text" name="notes" value="{{ t.notes }}" placeholder="Заметка о треке">
+                    <button class="btn btn-sm" type="submit">Сохранить</button>
+                  </form>
+                  <form action="/tracks/{{ t.id }}/delete" method="post">
+                    <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+                  </form>
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="empty">По заданным фильтрам треки не найдены.</div>
+          {% endif %}
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

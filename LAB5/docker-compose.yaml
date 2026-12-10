@@ -1,0 +1,71 @@
+name: audiostream-lab5
+
+services:
+  db:
+    image: postgres:15
+    container_name: audiostream_db_lab5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: audiouser
+      POSTGRES_PASSWORD: audiopass
+      POSTGRES_DB: audiostream
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - zaycev_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audiouser -d audiostream"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  audiostream:
+    image: enbaka/audiostream:2.0
+    container_name: audiostream_web_lab5
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://audiouser:audiopass@db:5432/audiostream
+      MEDIA_DIR: /app/media/audio
+      TEMPLATES_DIR: /app/templates
+      HTTP_LOG_DIR: /var/log/audiostream
+      HTTP_LOG_FILE: /var/log/audiostream/access.log
+    volumes:
+      - type: bind
+        source: ./logs
+        target: /var/log/audiostream
+      - type: volume
+        source: templates
+        target: /app/templates
+        read_only: true
+      - audio_media:/app/media/audio
+    ports:
+      - "8080:8000"
+    networks:
+      - zaycev_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+volumes:
+  postgres_data:
+  audio_media:
+  templates:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/zaycev/TAP/LAB5/templates
+
+networks:
+  zaycev_net:
+    name: Zaycev
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.20.4.0/24
+          gateway: 10.20.4.1

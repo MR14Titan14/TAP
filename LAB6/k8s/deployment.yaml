@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zaycev-dep
+  namespace: zaycev-ns
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zaycev-pod
+  template:
+    metadata:
+      labels:
+        app: zaycev-pod
+    spec:
+      volumes:
+        - name: zaycev-db-vol
+          persistentVolumeClaim:
+            claimName: zaycev-db-pvc
+        - name: zaycev-media-vol
+          persistentVolumeClaim:
+            claimName: zaycev-media-pvc
+        - name: zaycev-logs-vol
+          persistentVolumeClaim:
+            claimName: zaycev-logs-pvc
+        - name: zaycev-templates-vol
+          configMap:
+            name: zaycev-templates
+      containers:
+        - name: zaycev-cont-db
+          image: postgres:15
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: zaycev-credentials
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zaycev-credentials
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: zaycev-credentials
+                  key: POSTGRES_DB
+          ports:
+            - containerPort: 5432
+              protocol: TCP
+          volumeMounts:
+            - name: zaycev-db-vol
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U audiouser -d audiostream -h 127.0.0.1"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+
+        - name: zaycev-cont-web
+          image: enbaka/audiostream:2.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until python -c "import socket; socket.create_connection(('127.0.0.1', 5432), 2).close()" 2>/dev/null; do
+                sleep 1
+              done
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: zaycev-credentials
+                  key: DATABASE_URL
+            - name: MEDIA_DIR
+              value: /app/media/audio
+            - name: TEMPLATES_DIR
+              value: /app/templates
+            - name: HTTP_LOG_DIR
+              value: /var/log/audiostream
+            - name: HTTP_LOG_FILE
+              value: /var/log/audiostream/access.log
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+          volumeMounts:
+            - name: zaycev-media-vol
+              mountPath: /app/media/audio
+            - name: zaycev-logs-vol
+              mountPath: /var/log/audiostream
+            - name: zaycev-templates-vol
+              mountPath: /app/templates
+              readOnly: true
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "384Mi"
+              cpu: "500m"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5

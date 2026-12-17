@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zaycev-db-pvc
+  namespace: zaycev-ns
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  selector:
+    matchLabels:
+      app: zaycev-pod
+      volume: db
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zaycev-media-pvc
+  namespace: zaycev-ns
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 512Mi
+  selector:
+    matchLabels:
+      app: zaycev-pod
+      volume: media
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zaycev-logs-pvc
+  namespace: zaycev-ns
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 256Mi
+  selector:
+    matchLabels:
+      app: zaycev-pod
+      volume: logs

@@ -60,7 +60,7 @@ jobs:
           export POSTGRES_DB="audiostream_test"
           export APP_ENV="test"
           trap 'docker compose down --volumes --remove-orphans' EXIT
-          docker compose run --rm -T web pytest tests/test_lab7.py -v
+          docker compose run --rm -T web python -m pytest tests/test_lab7.py -v
 
   deploy:
     name: Deploy to Target Environment

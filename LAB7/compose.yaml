@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audiouser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-audiopass}
+      POSTGRES_DB: ${POSTGRES_DB:-audiostream}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-audiouser} -d ${POSTGRES_DB:-audiostream}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    image: ${APP_IMAGE:-zaycev/audiostream:lab7}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-audiouser}:${POSTGRES_PASSWORD:-audiopass}@db:5432/${POSTGRES_DB:-audiostream}
+      MEDIA_DIR: /app/media/audio
+      TEMPLATES_DIR: /app/templates
+      HTTP_LOG_DIR: /var/log/audiostream
+      HTTP_LOG_FILE: /var/log/audiostream/access.log
+      APP_ENV: ${APP_ENV:-staging}
+    volumes:
+      - audio_media:/app/media/audio
+      - http_logs:/var/log/audiostream
+    ports:
+      - "${WEB_PORT:-18073}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+volumes:
+  pg_data:
+  audio_media:
+  http_logs:

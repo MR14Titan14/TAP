@@ -1,0 +1,97 @@
+name: Lab 7 CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+    paths:
+      - ".github/workflows/lab7-ci.yml"
+      - "LAB7/**"
+      - "!LAB7/*.docx"
+      - "!LAB7/screenshots/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/lab7-ci.yml"
+      - "LAB7/**"
+      - "!LAB7/*.docx"
+      - "!LAB7/screenshots/**"
+  workflow_dispatch:
+
+concurrency:
+  group: lab7-ci-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  APP_IMAGE: zaycev/audiostream:${{ github.sha }}
+
+jobs:
+  build:
+    name: Build Docker Image
+    runs-on: [self-hosted, Linux, X64, zaycev-lab7]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build AudioStream image
+        working-directory: LAB7
+        run: |
+          set -euo pipefail
+          docker build --tag "$APP_IMAGE" .
+          docker images "$APP_IMAGE" --format "table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}"
+
+  test:
+    name: Automated Tests (pytest + PostgreSQL)
+    runs-on: [self-hosted, Linux, X64, zaycev-lab7]
+    needs: build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run pytest against temporary PostgreSQL
+        working-directory: LAB7
+        run: |
+          set -euo pipefail
+          export COMPOSE_PROJECT_NAME="zaycev-test-${GITHUB_RUN_ID}"
+          export POSTGRES_USER="audiouser"
+          export POSTGRES_PASSWORD="audiopass_test_${GITHUB_RUN_ID}"
+          export POSTGRES_DB="audiostream_test"
+          export APP_ENV="test"
+          trap 'docker compose down --volumes --remove-orphans' EXIT
+          docker compose run --rm -T web python -m pytest tests/test_lab7.py -v
+
+  deploy:
+    name: Deploy to Target Environment
+    runs-on: [self-hosted, Linux, X64, zaycev-lab7]
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy with Docker Compose and verify HTTP
+        working-directory: LAB7
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            TARGET="production"
+            WEB_PORT="18074"
+          else
+            TARGET="staging"
+            WEB_PORT="18073"
+          fi
+          export TARGET WEB_PORT
+          export COMPOSE_PROJECT_NAME="zaycev-lab7-${TARGET}"
+          ENV_FILE="$HOME/.config/lab7/${TARGET}.env"
+          echo "Deploying ${APP_IMAGE} -> ${TARGET} (port ${WEB_PORT})"
+          docker compose --env-file "$ENV_FILE" up -d --wait --wait-timeout 120
+          docker compose --env-file "$ENV_FILE" ps
+          curl --fail --silent --show-error "http://127.0.0.1:${WEB_PORT}/health"
+          echo ""
+          curl --fail --silent --show-error "http://127.0.0.1:${WEB_PORT}/" > "$GITHUB_WORKSPACE/page.html"
+          grep -oE 'CI/CD: [a-z]+' "$GITHUB_WORKSPACE/page.html"
+          grep -oE 'Общая длительность: <b>[0-9]+</b> сек' "$GITHUB_WORKSPACE/page.html"
+          rm -f "$GITHUB_WORKSPACE/page.html"
